@@ -4,15 +4,17 @@ use crate::{
     ast::{
         Expression::{self, *},
         FullType,
-        Operator::*,
         Type,
     },
     expr::ops::*,
     runtime::{
         FunctionAttributes,
-        RuntimeError::{self, *},
+        RuntimeError,
         SymbolTable,
         Value::{self, *},
+        can_coerce_to,
+        coerce_value,
+        common_type,
         execute,
     },
 };
@@ -22,9 +24,9 @@ pub fn get_default(ft: &FullType) -> Value {
     match ft.main {
         Type::Integer => Integer(0),
         Type::Real => Real(0.0),
-        Type::Character => Character('a'),
+        Type::Character => Character('\0'),
         Type::Text => Text("".to_string()),
-        Type::Boolean => Boolean(true),
+        Type::Boolean => Boolean(false),
         Type::List => List(vec![]),
         Type::Nothing => Nothing,
     }
@@ -37,27 +39,36 @@ pub fn get_symbol_home<'a>(
     let mut current_name = s;
     let mut idx = st_vec.len();
     let mut crossed_reference = false;
+    let mut only_global = false;
+
     loop {
         if idx == 0 {
             return Ok(None);
         }
         idx -= 1;
+
+        // Function scopes may see globals, but never their callers' locals.
+        if only_global && idx != 0 {
+            continue;
+        }
+
         let target = match st_vec[idx].entries.get(&current_name) {
             Some(t) => t.2.clone(),
             None => {
                 if st_vec[idx].is_function_root && !crossed_reference {
-                    return Ok(None);
+                    only_global = true;
                 }
                 continue;
             }
         };
+
         match target {
             Some(Identifier(id)) => {
                 current_name = id;
                 crossed_reference = true;
             }
-            Some(bx) => {
-                return Err(RuntimeError::NonIdentifierPassedByReferenceError { expr: bx });
+            Some(_) => {
+                unreachable!("Only identifier expressions are stored as references.");
             }
             None => {
                 return Ok(Some((current_name, &mut st_vec[idx])));
@@ -70,7 +81,6 @@ pub fn evaluate<'a>(
     expr: &Expression,
     symbol_table: &'a mut Vec<SymbolTable>,
     function_table: &mut HashMap<String, FunctionAttributes>,
-    return_value_stack: &'a mut Vec<(FullType, Value)>,
     expected_type: Option<&FullType>,
 ) -> Result<(FullType, Value), RuntimeError> {
     match expr {
@@ -100,6 +110,13 @@ pub fn evaluate<'a>(
             },
             Real(*r),
         )),
+        CharacterLiteral(c) => Ok((
+            FullType {
+                main: Type::Character,
+                subtype: None,
+            },
+            Character(*c),
+        )),
         TextLiteral(t) => Ok((
             FullType {
                 main: Type::Text,
@@ -107,7 +124,7 @@ pub fn evaluate<'a>(
             },
             Text(t.clone()),
         )),
-        NothingLiteral() => Ok((
+        NothingLiteral => Ok((
             FullType {
                 main: Type::Nothing,
                 subtype: None,
@@ -122,60 +139,71 @@ pub fn evaluate<'a>(
             Boolean(*b),
         )),
         ListLiteral { contents } => {
-            let mut values = Vec::new();
-            let mut elem_type: Option<FullType> = None;
-            for expr in contents {
-                let (t, v) =
-                    evaluate(expr, symbol_table, function_table, return_value_stack, None)?;
-                if elem_type.is_none() {
-                    elem_type = Some(t);
-                }
-                values.push(v);
+            let expected_subtype = expected_type.and_then(|t| t.subtype.as_deref());
+
+            // An empty literal has no elements from which to infer `T`, so it
+            // can only be typed when the destination already has one.
+            if contents.is_empty() {
+                let subtype = expected_subtype
+                    .cloned()
+                    .ok_or(RuntimeError::UntypedListLiteralError)?;
+                return Ok((
+                    FullType::list(Some(Box::new(subtype))),
+                    Value::List(vec![]),
+                ));
             }
-            let list_type = FullType {
-                main: Type::List,
-                subtype: elem_type
-                    .or_else(|| expected_type.and_then(|t| t.subtype.as_deref().cloned()))
-                    .map(Box::new),
-            };
-            Ok((list_type, Value::List(values)))
+
+            let mut typed_values: Vec<(FullType, Value)> = Vec::with_capacity(contents.len());
+            let mut element_type: Option<FullType> = None;
+
+            for expr in contents {
+                let (value_type, value) = evaluate(
+                    expr,
+                    symbol_table,
+                    function_table,
+                    expected_subtype,
+                )?;
+
+                element_type = match &element_type {
+                    None => Some(value_type.clone()),
+                    Some(existing) => {
+                        let unified = common_type(existing, &value_type).ok_or_else(|| {
+                            RuntimeError::TypeMismatchError {
+                                expected_type: existing.clone(),
+                                received_type: value_type.clone(),
+                            }
+                        })?;
+                        Some(unified)
+                    }
+                };
+
+                typed_values.push((value_type, value));
+            }
+
+            let element_type = element_type.unwrap();
+            let values = typed_values
+                .into_iter()
+                .map(|(value_type, value)| coerce_value(value, &value_type, &element_type))
+                .collect::<Result<Vec<_>, _>>()?;
+
+            Ok((
+                FullType::list(Some(Box::new(element_type))),
+                Value::List(values),
+            ))
         }
         BinaryOperation { lhs, operator, rhs } => {
-            let lhs = evaluate(lhs, symbol_table, function_table, return_value_stack, None)?;
-            let rhs = evaluate(rhs, symbol_table, function_table, return_value_stack, None)?;
-            let result = match operator {
-                Add => eval_add(lhs.1, rhs.1),
-                Sub => eval_sub(lhs.1, rhs.1),
-                Mul => eval_mul(lhs.1, rhs.1),
-                Div => eval_div(lhs.1, rhs.1),
-                Modulo => eval_modulo(lhs.1, rhs.1),
-                Equals => eval_eq(lhs.1, rhs.1),
-                NotEquals => eval_neq(lhs.1, rhs.1),
-                LessThan => eval_lt(lhs.1, rhs.1),
-                LessEqual => eval_le(lhs.1, rhs.1),
-                GreaterThan => eval_gt(lhs.1, rhs.1),
-                GreaterEqual => eval_ge(lhs.1, rhs.1),
-                Access => eval_access(lhs.1, rhs.1),
-                Append => eval_append(lhs.0, lhs.1, rhs.1),
-            };
-            result
+            let lhs = evaluate(lhs, symbol_table, function_table, None)?;
+            let rhs = evaluate(rhs, symbol_table, function_table, None)?;
+            evaluate_binary(*operator, lhs, rhs)
         }
         UnaryOperation { operator, operand } => {
             let operand = evaluate(
                 operand,
                 symbol_table,
                 function_table,
-                return_value_stack,
                 None,
             )?;
-            match operator {
-                Add => Ok(operand),
-                Sub => eval_sub(Real(0.0), operand.1),
-                _ => Err(OperatorInputTypeError {
-                    operator: *operator,
-                    values: vec![operand.1],
-                }),
-            }
+            evaluate_unary(*operator, operand)
         }
         FunctionCall {
             function_identifier,
@@ -190,34 +218,45 @@ pub fn evaluate<'a>(
                     });
                 }
             };
-            // Evaluate arguments
+            if arguments.len() != function.arguments.len() {
+                return Err(RuntimeError::FunctionArgumentNumberError {
+                    identifier: function_identifier.clone(),
+                });
+            }
+
+            // Evaluate and type-check arguments. `Copyof` parameters accept
+            // coercion; reference parameters require the exact type.
             let mut function_arguments: Vec<(FullType, Value)> = vec![];
             for i in 0..arguments.len() {
                 let evaluated_argument = evaluate(
                     &arguments[i],
                     symbol_table,
                     function_table,
-                    return_value_stack,
                     None,
                 )?;
-                // Type check
                 let farg_type = *function.arguments[i].arg_type.clone();
-                match farg_type == evaluated_argument.0 {
-                    true => {
-                        function_arguments.push(evaluated_argument);
-                    }
-                    false => {
-                        return Err(RuntimeError::FunctionArgumentTypeError {
-                            expected_type: farg_type,
-                            received_type: evaluated_argument.0,
-                        });
-                    }
+                let copyof = function.arguments[i].copyof;
+
+                let compatible = if copyof {
+                    can_coerce_to(&farg_type, &evaluated_argument.0)
+                } else {
+                    farg_type == evaluated_argument.0
+                };
+
+                if !compatible {
+                    return Err(RuntimeError::FunctionArgumentTypeError {
+                        expected_type: farg_type,
+                        received_type: evaluated_argument.0,
+                    });
                 }
-            }
-            if function_arguments.len() != function.arguments.len() {
-                return Err(RuntimeError::FunctionArgumentNumberError {
-                    identifier: function_identifier.clone(),
-                });
+
+                let coerced_value = if copyof {
+                    coerce_value(evaluated_argument.1, &evaluated_argument.0, &farg_type)?
+                } else {
+                    evaluated_argument.1
+                };
+
+                function_arguments.push((farg_type, coerced_value));
             }
 
             // Create a new symbol table
@@ -225,36 +264,28 @@ pub fn evaluate<'a>(
                 entries: HashMap::new(),
                 is_function_root: true,
             };
-            // Add each argument to the symbol table
+            // Add each argument to the symbol table. Identifiers passed by
+            // reference remember where they came from; literals and larger
+            // expressions become ordinary in-scope values.
             for i in 0..function_arguments.len() {
-                match new_symbol_table.entries.insert(
+                let reference = match function.arguments[i].copyof {
+                    true => None,
+                    false => match arguments[i].clone() {
+                        Identifier(_) => Some(arguments[i].clone()),
+                        _ => None,
+                    },
+                };
+
+                new_symbol_table.entries.insert(
                     function.arguments[i].identifier.clone(),
                     (
                         function_arguments[i].0.clone(),
                         function_arguments[i].1.clone(),
-                        match function.arguments[i].copyof {
-                            false => match arguments[i].clone() {
-                                x @ Identifier(_) => Some(x),
-                                x => {
-                                    return Err(
-                                        RuntimeError::NonIdentifierPassedByReferenceError {
-                                            expr: x,
-                                        },
-                                    );
-                                }
-                            },
-                            true => None,
-                        },
+                        reference,
                     ),
-                ) {
-                    Some(_) => {
-                        return Err(RuntimeError::FunctionArgumentNumberError {
-                            identifier: function_identifier.clone(),
-                        });
-                    }
-                    _ => {}
-                }
+                );
             }
+
             // Push new symbol table
             symbol_table.push(new_symbol_table);
             // Run statements until a Return
@@ -262,18 +293,35 @@ pub fn evaluate<'a>(
                 &function.contents,
                 symbol_table,
                 function_table,
-                return_value_stack,
             );
             symbol_table.pop();
+
             match exec_result {
-                Ok(_) => Ok((
-                    FullType {
-                        main: Type::Nothing,
-                        subtype: None,
-                    },
-                    Value::Nothing,
-                )),
-                Err(RuntimeError::ReturnValueNotError { ret_val }) => Ok(ret_val),
+                Ok(_) => {
+                    if function.return_type.main == Type::Nothing {
+                        Ok((
+                            FullType::new(Type::Nothing),
+                            Value::Nothing,
+                        ))
+                    } else {
+                        Err(RuntimeError::FunctionDidNotReturnError {
+                            identifier: function_identifier.clone(),
+                        })
+                    }
+                }
+                Err(RuntimeError::ReturnValueNotError { ret_val }) => {
+                    let return_type = &*function.return_type;
+
+                    if !can_coerce_to(return_type, &ret_val.0) {
+                        return Err(RuntimeError::FunctionReturnTypeError {
+                            expected_type: return_type.clone(),
+                            received_type: ret_val.0,
+                        });
+                    }
+
+                    let coerced_value = coerce_value(ret_val.1, &ret_val.0, return_type)?;
+                    Ok((return_type.clone(), coerced_value))
+                }
                 Err(e) => Err(e),
             }
         }

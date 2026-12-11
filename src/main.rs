@@ -34,7 +34,7 @@ fn main() {
     let args = Args::parse();
 
     let src_path = match fs::canonicalize(match args.input {
-        s if s.len() > 0 => s,
+        s if !s.is_empty() => s,
         _ => {
             let mut buf = String::new();
             println!("Please enter the path to your SIMPLE source file:");
@@ -69,24 +69,22 @@ fn main() {
             };
             let mut symbol_table_stack = vec![symbol_table];
             let mut function_table = HashMap::new();
-            let mut return_value_stack = vec![];
             match runtime::execute(
                 &good_ast,
                 &mut symbol_table_stack,
                 &mut function_table,
-                &mut return_value_stack,
             ) {
                 Ok(_) => {}
-                Err(e) => match e {
-                    RuntimeError::ReturnValueNotError { ret_val } => {
-                        println!("Program returned: {:?}", ret_val)
-                    }
-                    _ => {
-                        panic!("Error when executing program: {:?}", e)
-                    }
-                },
+                Err(RuntimeError::ReturnValueNotError { .. }) => {}
+                Err(e) => {
+                    eprintln!("Error when executing program: {:?}", e);
+                    std::process::exit(1);
+                }
             }
         }
-        Err(e) => panic!("Error when constructing AST: {:?}", e),
+        Err(e) => {
+            eprintln!("Error when constructing AST: {:?}", e);
+            std::process::exit(1);
+        }
     }
 }

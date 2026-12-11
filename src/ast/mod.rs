@@ -1,4 +1,4 @@
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Type {
     Integer,
     Real,
@@ -13,6 +13,27 @@ pub enum Type {
 pub struct FullType {
     pub main: Type,
     pub subtype: Option<Box<FullType>>,
+}
+
+impl FullType {
+    pub fn new(main: Type) -> Self {
+        Self { main, subtype: None }
+    }
+
+    pub fn list(subtype: Option<Box<FullType>>) -> Self {
+        Self {
+            main: Type::List,
+            subtype,
+        }
+    }
+
+    pub fn subtype(&self) -> Option<&FullType> {
+        self.subtype.as_deref()
+    }
+
+    pub fn is(&self, main: Type) -> bool {
+        self.main == main
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,9 +103,10 @@ pub enum Expression {
     Identifier(String),
     IntegerLiteral(i64),
     RealLiteral(f64),
+    CharacterLiteral(char),
     TextLiteral(String),
     BooleanLiteral(bool),
-    NothingLiteral(),
+    NothingLiteral,
     ListLiteral {
         contents: Vec<Expression>,
     },

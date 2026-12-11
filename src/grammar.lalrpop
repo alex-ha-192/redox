@@ -99,7 +99,7 @@ pub Statement: ast::Statement = {
   "Display" <value:Expression> => {
     ast::Statement::Display { value }
   },
-  "If" <cond:Expression> "{" <then:Statement*> "}" => {
+  "If" <cond:Expression> "then" "{" <then:Statement*> "}" => {
     ast::Statement::If {
       condition: cond,
       then_contents: then,
@@ -142,10 +142,10 @@ pub Statement: ast::Statement = {
   },
   "Return" => {
     ast::Statement::Return {
-      operand: Box::new(ast::Expression::NothingLiteral()),
+      operand: Box::new(ast::Expression::NothingLiteral),
     }
   },
-  "Run" <expr:Expression> => {
+  "Run" <expr:FunctionCall> => {
     ast::Statement::Run {
       operand: expr
     }
@@ -153,115 +153,93 @@ pub Statement: ast::Statement = {
 };
 
 pub Expression: Box<ast::Expression> = {
-  #[precedence(level="1")]
-  Factor,
-  #[precedence(level="3")] #[assoc(side="left")]
-  <lhs:Expression> "[" <rhs:Expression> "]" => {
+  <expr:EqualityExpression> => expr
+};
+
+pub EqualityExpression: Box<ast::Expression> = {
+  <lhs:AppendExpression> => lhs,
+  <lhs:AppendExpression> "=" <rhs:AppendExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::Equals, rhs })
+  },
+  <lhs:AppendExpression> "!=" <rhs:AppendExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::NotEquals, rhs })
+  },
+  <lhs:AppendExpression> "<" <rhs:AppendExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::LessThan, rhs })
+  },
+  <lhs:AppendExpression> ">" <rhs:AppendExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::GreaterThan, rhs })
+  },
+  <lhs:AppendExpression> "<=" <rhs:AppendExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::LessEqual, rhs })
+  },
+  <lhs:AppendExpression> ">=" <rhs:AppendExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::GreaterEqual, rhs })
+  },
+};
+
+pub AppendExpression: Box<ast::Expression> = {
+  <expr:AdditiveExpression> => expr,
+  <lhs:AdditiveExpression> "Append" <rhs:AdditiveExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::Append, rhs })
+  }
+};
+
+pub AdditiveExpression: Box<ast::Expression> = {
+  <expr:MultiplyExpression> => expr,
+  <lhs:MultiplyExpression> "+" <rhs:MultiplyExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::Add, rhs })
+  },
+  <lhs:MultiplyExpression> "-" <rhs:MultiplyExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::Sub, rhs })
+  }
+};
+
+pub MultiplyExpression: Box<ast::Expression> = {
+  <expr:UnaryExpression> => expr,
+  <lhs:UnaryExpression> "*" <rhs:UnaryExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::Mul, rhs })
+  },
+  <lhs:UnaryExpression> "/" <rhs:UnaryExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::Div, rhs })
+  },
+  <lhs:UnaryExpression> "%" <rhs:UnaryExpression> => {
+    Box::new(ast::Expression::BinaryOperation { lhs, operator: ast::Operator::Modulo, rhs })
+  }
+};
+
+pub UnaryExpression: Box<ast::Expression> = {
+  <operand:AccessTerm> => operand,
+  "-" <operand:UnaryExpression> => {
+    Box::new(ast::Expression::UnaryOperation {
+      operator: ast::Operator::Sub,
+      operand
+    })
+  },
+  "+" <operand:UnaryExpression> => {
+    Box::new(ast::Expression::UnaryOperation {
+      operator: ast::Operator::Add,
+      operand
+    })
+  }
+};
+
+pub AccessTerm: Box<ast::Expression> = {
+  <term:Term> => term,
+  <lhs:AccessTerm> "[" <rhs:Expression> "]" => {
     Box::new(ast::Expression::BinaryOperation {
       lhs,
       operator: ast::Operator::Access,
       rhs
     })
-  },
-  #[precedence(level="3")] #[assoc(side="left")]
-  <lhs:Expression> "*" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::Mul,
-      rhs
-    })
-  },
-  <lhs:Expression> "/" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::Div,
-      rhs
-    })
-  },
-  // In most languages, % has the same precedence as * and /
-  <lhs:Expression> "%" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::Modulo,
-      rhs
-    })
-  },
-  #[precedence(level="4")] #[assoc(side="left")]
-  <lhs:Expression> "+" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::Add,
-      rhs
-    })
-  },
-  <lhs:Expression> "-" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::Sub,
-      rhs
-    })
-  },
-  // Equality and relative operators
-  #[precedence(level="5")] #[assoc(side="left")]
-  <lhs:Expression> "=" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::Equals,
-      rhs
-    })
-  },
-  <lhs:Expression> "!=" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::NotEquals,
-      rhs
-    })
-  },
-  <lhs:Expression> "<" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::LessThan,
-      rhs
-    })
-  },
-  <lhs:Expression> ">" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::GreaterThan,
-      rhs
-    })
-  },
-  <lhs:Expression> "<=" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::LessEqual,
-      rhs
-    })
-  },
-  <lhs:Expression> ">=" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::GreaterEqual,
-      rhs
-    })
-  },
-  <lhs:Expression> "Append" <rhs:Expression> => {
-    Box::new(ast::Expression::BinaryOperation {
-      lhs,
-      operator: ast::Operator::Append,
-      rhs
-    })
-  },
+  }
 };
 
-pub Factor: Box<ast::Expression> = {
-  #[precedence(level="1")]
-  Term,
-  #[precedence(level="2")]
-  "-" <operand:Factor> => {
-    Box::new(ast::Expression::UnaryOperation {
-      operator: ast::Operator::Sub,
-      operand
+pub FunctionCall: Box<ast::Expression> = {
+  <function_identifier:"Identifier"> "(" <args:Comma<Expression>> ")" => {
+    Box::new(ast::Expression::FunctionCall {
+      function_identifier,
+      arguments: args.into_iter().map(|e| *e).collect(),
     })
   },
 };
@@ -273,23 +251,24 @@ pub Term: Box<ast::Expression> = {
   <val:"RealLiteral"> => {
     Box::new(ast::Expression::RealLiteral(val))
   },
+  <val:"CharacterLiteral"> => {
+    Box::new(ast::Expression::CharacterLiteral(val))
+  },
   <val:"TextLiteral"> => {
     Box::new(ast::Expression::TextLiteral(val))
   },
-  <name:"Identifier"> => {
-    Box::new(ast::Expression::Identifier(name))
-  },
-  <val: "BooleanLiteral"> => {
+  <val:"BooleanLiteral"> => {
     Box::new(ast::Expression::BooleanLiteral(val))
   },
-  <function_identifier:"Identifier"> "(" <args:Comma<Expression>> ")" => {
-    Box::new(ast::Expression::FunctionCall {
-      function_identifier,
-      arguments: args.into_iter().map(|e| *e).collect(),
-    })
+  "Nothing" => {
+    Box::new(ast::Expression::NothingLiteral)
   },
   ListLiteral,
   "(" <Expression> ")",
+  <name:"Identifier"> => {
+    Box::new(ast::Expression::Identifier(name))
+  },
+  <call:FunctionCall> => call,
 };
 
 ListLiteral: Box<ast::Expression> = {
@@ -311,26 +290,25 @@ FunctionArgument: ast::FunctionArgument = {
 };
 
 pub FullType: ast::FullType = {
-  <maintype:Type> => {
+  <maintype:SimpleType> => {
     ast::FullType {
       main: maintype,
       subtype: None
     }
   },
-  <maintype:Type> "<" <subtype:FullType> ">" => {
+  "List" "<" <subtype:FullType> ">" => {
     ast::FullType {
-      main: maintype,
+      main: ast::Type::List,
       subtype: Some(Box::new(subtype))
     }
   },
 };
 
-pub Type: ast::Type = {
+pub SimpleType: ast::Type = {
     "Integer" => ast::Type::Integer,
     "Real" => ast::Type::Real,
     "Character" => ast::Type::Character,
     "Text" => ast::Type::Text,
     "Boolean" => ast::Type::Boolean,
-    "List" => ast::Type::List,
     "Nothing" => ast::Type::Nothing,
 };

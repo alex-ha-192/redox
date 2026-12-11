@@ -52,10 +52,6 @@ macro_rules! ordering_operator {
         }
 
         impl BinaryOperator for $name {
-            fn operator(&self) -> Operator {
-                $operator
-            }
-
             fn evaluate(
                 &self,
                 lhs: TypedValue,
@@ -123,10 +119,6 @@ fn evaluate_equality(
 pub struct EqualsOp;
 
 impl BinaryOperator for EqualsOp {
-    fn operator(&self) -> Operator {
-        Operator::Equals
-    }
-
     fn evaluate(&self, lhs: TypedValue, rhs: TypedValue) -> Result<TypedValue, RuntimeError> {
         evaluate_equality(Operator::Equals, false, lhs, rhs)
     }
@@ -135,10 +127,6 @@ impl BinaryOperator for EqualsOp {
 pub struct NotEqualsOp;
 
 impl BinaryOperator for NotEqualsOp {
-    fn operator(&self) -> Operator {
-        Operator::NotEquals
-    }
-
     fn evaluate(&self, lhs: TypedValue, rhs: TypedValue) -> Result<TypedValue, RuntimeError> {
         evaluate_equality(Operator::NotEquals, true, lhs, rhs)
     }

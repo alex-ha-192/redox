@@ -6,6 +6,7 @@ use crate::tokens::Token;
 pub enum LexicalError {
     #[default]
     InvalidToken,
+    IntegerLiteralOutOfRange,
 }
 
 impl From<()> for LexicalError {

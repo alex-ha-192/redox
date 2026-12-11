@@ -62,10 +62,6 @@ macro_rules! arithmetic_operator {
         }
 
         impl BinaryOperator for $name {
-            fn operator(&self) -> Operator {
-                $operator
-            }
-
             fn evaluate(
                 &self,
                 lhs: TypedValue,
@@ -140,10 +136,6 @@ arithmetic_operator!(
 pub struct UnaryPlusOp;
 
 impl UnaryOperator for UnaryPlusOp {
-    fn operator(&self) -> Operator {
-        Operator::Add
-    }
-
     fn evaluate(&self, operand: TypedValue) -> Result<TypedValue, RuntimeError> {
         match operand.1 {
             Value::Integer(value) => Ok((FullType::new(Type::Integer), Value::Integer(value))),
@@ -159,10 +151,6 @@ impl UnaryOperator for UnaryPlusOp {
 pub struct UnaryMinusOp;
 
 impl UnaryOperator for UnaryMinusOp {
-    fn operator(&self) -> Operator {
-        Operator::Sub
-    }
-
     fn evaluate(&self, operand: TypedValue) -> Result<TypedValue, RuntimeError> {
         match operand.1 {
             Value::Integer(value) => value

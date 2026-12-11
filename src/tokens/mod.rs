@@ -1,8 +1,54 @@
-use logos::Logos;
+use logos::{FilterResult, Logos};
 use std::fmt;
 
+use crate::lexer::LexicalError;
+
+fn unescape(s: &str) -> String {
+    let mut result = String::with_capacity(s.len());
+    let mut chars = s.chars();
+
+    while let Some(character) = chars.next() {
+        if character != '\\' {
+            result.push(character);
+            continue;
+        }
+
+        match chars.next() {
+            Some('n') => result.push('\n'),
+            Some('t') => result.push('\t'),
+            Some('r') => result.push('\r'),
+            Some('0') => result.push('\0'),
+            Some(escape) => result.push(escape),
+            None => {}
+        }
+    }
+
+    result
+}
+
+fn text_value(s: &str) -> String {
+    unescape(&s[1..s.len() - 1])
+}
+
+fn character_value(s: &str) -> char {
+    unescape(&s[1..s.len() - 1]).chars().next().unwrap_or('\0')
+}
+
+fn real_value(s: &str) -> f64 {
+    let normalized = if let Some(rest) = s.strip_prefix('.') {
+        format!("0.{rest}")
+    } else if let Some(rest) = s.strip_suffix('.') {
+        format!("{rest}.0")
+    } else {
+        s.to_string()
+    };
+
+    normalized.parse().unwrap_or(0.0)
+}
+
 #[derive(Logos, Debug, PartialEq, Clone)]
-#[logos(skip r"[ \t\n\f]+")] // Ignore this regex pattern between tokens
+#[logos(error = LexicalError)]
+#[logos(skip r"[ \t\n\r\f]+")]
 pub enum Token {
     // Standard syntax
     #[token("Create")]
@@ -101,20 +147,21 @@ pub enum Token {
     Is,
 
     // Literals
-    #[regex("[0-9]+", |lex| lex.slice().parse().ok())]
+    #[regex("[0-9]+", |lex| match lex.slice().parse::<i64>() {
+        Ok(value) => FilterResult::Emit(value),
+        Err(_) => FilterResult::Error(LexicalError::IntegerLiteralOutOfRange),
+    })]
     IntegerLiteral(i64),
-    #[regex(r"[0-9]+\.[0-9]+", |lex| lex.slice().parse().ok())]
+    #[regex(r"([0-9]+\.[0-9]*|\.[0-9]+)", |lex| real_value(lex.slice()))]
     RealLiteral(f64), // Base 10 only
     #[regex(r"[\p{L}\p{M}_][\p{L}\p{M}0-9_]*", |lex| lex.slice().to_string())]
     Identifier(String),
-    #[regex(r#""[^"]*""#, |lex| {
-        let s = lex.slice();
-        s[1..s.len()-1].to_string()
+    #[regex(r#""([^"\\]|\\([ntr\\'"0]))*""#, |lex| {
+        text_value(lex.slice())
     })]
     TextLiteral(String),
-    #[regex(r"'[^']'", |lex| {
-        let s = lex.slice();
-        s.chars().nth(1).unwrap()
+    #[regex(r#"'([^'\\]|\\([ntr\\'"0]))'"#, |lex| {
+        character_value(lex.slice())
     })]
     CharacterLiteral(char),
     #[regex(r"True|False", |lex| if lex.slice().to_string() == "True" { true } else { false })]

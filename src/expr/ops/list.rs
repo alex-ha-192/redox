@@ -1,34 +1,6 @@
-use super::{BinaryOperator, UnaryOperator};
+use super::BinaryOperator;
 use crate::ast::{FullType, Operator, Type};
 use crate::runtime::{RuntimeError, TypedValue, Value, can_coerce_to, coerce_value, common_type};
-
-/// The number of elements in a `List<T>`, as an `Integer`.
-pub struct LengthOp;
-
-impl UnaryOperator for LengthOp {
-    fn operator(&self) -> Operator {
-        Operator::Length
-    }
-
-    fn evaluate(&self, operand: TypedValue) -> Result<TypedValue, RuntimeError> {
-        match operand.1 {
-            Value::List(items) => Ok((
-                FullType::new(Type::Integer),
-                Value::Integer(items.len() as i64),
-            )),
-            // `Text` is a `List<Character>` in all but name, so its length is
-            // counted in Unicode scalar values, as indexing is.
-            Value::Text(text) => Ok((
-                FullType::new(Type::Integer),
-                Value::Integer(text.chars().count() as i64),
-            )),
-            value => Err(RuntimeError::OperatorInputTypeError {
-                operator: Operator::Length,
-                values: vec![value],
-            }),
-        }
-    }
-}
 
 fn access_type_error(lhs: &Value, rhs: &Value) -> RuntimeError {
     RuntimeError::OperatorInputTypeError {
@@ -40,10 +12,6 @@ fn access_type_error(lhs: &Value, rhs: &Value) -> RuntimeError {
 pub struct AccessOp;
 
 impl BinaryOperator for AccessOp {
-    fn operator(&self) -> Operator {
-        Operator::Access
-    }
-
     fn evaluate(&self, lhs: TypedValue, rhs: TypedValue) -> Result<TypedValue, RuntimeError> {
         let (lhs_type, lhs_value) = lhs;
         let (rhs_type, rhs_value) = rhs;
@@ -110,10 +78,6 @@ fn coerced_items(
 pub struct AppendOp;
 
 impl BinaryOperator for AppendOp {
-    fn operator(&self) -> Operator {
-        Operator::Append
-    }
-
     fn evaluate(&self, lhs: TypedValue, rhs: TypedValue) -> Result<TypedValue, RuntimeError> {
         let (lhs_type, lhs_value) = lhs;
         let (rhs_type, rhs_value) = rhs;
@@ -262,38 +226,6 @@ mod tests {
             FullType::new(Type::Character),
             items.into_iter().map(Value::Character).collect(),
         )
-    }
-
-    #[test]
-    fn length_counts_list_elements() {
-        assert_eq!(LengthOp.evaluate(integers(vec![1, 2])), Ok(int(2)));
-        assert_eq!(LengthOp.evaluate(integers(vec![])), Ok(int(0)));
-        assert_eq!(
-            LengthOp.evaluate(list_of(
-                FullType::list(Some(Box::new(FullType::new(Type::Integer)))),
-                vec![Value::List(vec![]), Value::List(vec![Value::Integer(1)])],
-            )),
-            Ok(int(2))
-        );
-    }
-
-    #[test]
-    fn length_counts_characters_of_text() {
-        assert_eq!(LengthOp.evaluate(text("hi")), Ok(int(2)));
-        assert_eq!(LengthOp.evaluate(text("")), Ok(int(0)));
-        // Characters, not bytes: `é` is two bytes but one character.
-        assert_eq!(LengthOp.evaluate(text("héllo")), Ok(int(5)));
-    }
-
-    #[test]
-    fn length_rejects_other_values() {
-        assert_eq!(
-            LengthOp.evaluate(int(1)),
-            Err(RuntimeError::OperatorInputTypeError {
-                operator: Operator::Length,
-                values: vec![Value::Integer(1)],
-            })
-        );
     }
 
     #[test]
