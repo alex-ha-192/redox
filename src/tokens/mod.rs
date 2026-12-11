@@ -93,6 +93,8 @@ pub enum Token {
     NotEquals,
     #[token("Append")]
     Append,
+    #[token("Length")]
+    Length,
     #[token("<=")]
     LessEqual,
     #[token(">=")]

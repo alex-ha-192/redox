@@ -28,6 +28,7 @@ extern {
     "=" => Token::Equals,
     "!=" => Token::NotEquals,
     "Append" => Token::Append,
+    "Length" => Token::Length,
     "Integer" => Token::Integer,
     "Real" => Token::Real,
     "Character" => Token::Character,
@@ -269,6 +270,12 @@ pub Term: Box<ast::Expression> = {
     Box::new(ast::Expression::Identifier(name))
   },
   <call:FunctionCall> => call,
+  "Length" "(" <operand:Expression> ")" => {
+    Box::new(ast::Expression::UnaryOperation {
+      operator: ast::Operator::Length,
+      operand
+    })
+  },
 };
 
 ListLiteral: Box<ast::Expression> = {

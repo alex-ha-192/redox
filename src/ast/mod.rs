@@ -58,6 +58,7 @@ pub enum Operator {
     GreaterEqual,
     Access, // List access is a binary operator of LIST <ACCESS> INDEX
     Append,
+    Length, // The number of elements in a List<T>, or characters in a Text
 }
 
 #[derive(Clone, Debug, PartialEq)]

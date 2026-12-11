@@ -9,7 +9,7 @@ use arithmetic::{AddOp, DivOp, ModuloOp, MulOp, SubOp, UnaryMinusOp, UnaryPlusOp
 use comparison::{
     EqualsOp, GreaterEqualOp, GreaterThanOp, LessEqualOp, LessThanOp, NotEqualsOp,
 };
-use list::{AccessOp, AppendOp};
+use list::{AccessOp, AppendOp, LengthOp};
 
 pub trait BinaryOperator {
     fn evaluate(
@@ -42,6 +42,10 @@ pub fn evaluate_binary(
         Operator::GreaterEqual => GreaterEqualOp.evaluate(lhs, rhs),
         Operator::Access => AccessOp.evaluate(lhs, rhs),
         Operator::Append => AppendOp.evaluate(lhs, rhs),
+        Operator::Length => Err(RuntimeError::OperatorInputTypeError {
+            operator: Operator::Length,
+            values: vec![lhs.1, rhs.1],
+        }),
     }
 }
 
@@ -51,6 +55,7 @@ pub fn evaluate_unary(
 ) -> Result<TypedValue, RuntimeError> {
     match operator {
         Operator::Add => UnaryPlusOp.evaluate(operand),
+        Operator::Length => LengthOp.evaluate(operand),
         Operator::Sub => UnaryMinusOp.evaluate(operand),
         _ => Err(RuntimeError::OperatorInputTypeError {
             operator,
